@@ -1,0 +1,697 @@
+---
+title: "Analyse Multivariée du Dataset Olist E-Commerce Brésilien"
+author: "Nourchene Dridi"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    fig_caption: true
+  word_document:
+    toc: true
+    toc_depth: '3'
+subtitle: "Mini-Projet – Méthodes Statistiques et Étude de Données"
+fontsize: 11pt
+geometry: margin=2.5cm
+header-includes: |
+  \usepackage{xcolor}
+  \usepackage{float}
+  \usepackage{placeins}
+  \usepackage{booktabs}
+  \usepackage{caption}
+  \captionsetup[figure]{font=small, labelfont=bf, skip=6pt}
+  \definecolor{titleblue}{RGB}{0, 70, 127}
+  \definecolor{titlegray}{RGB}{80, 80, 80}
+  \renewcommand{\maketitle}{}
+  \let\oldtableofcontents\tableofcontents
+  \renewcommand{\tableofcontents}{}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width  = 6.5,
+  fig.height = 4,
+  fig.align  = "center",
+  fig.pos    = "H",
+  out.width  = "90%"
+)
+
+library(dplyr)
+library(ggplot2)
+library(FactoMineR)
+library(factoextra)
+library(cluster)
+library(tidyr)
+library(knitr)
+library(gridExtra)
+```
+
+```{r title-page, results='asis', echo=FALSE}
+titre_date <- format(Sys.Date(), "%d %B %Y")
+cat(paste0(
+  "\\begin{titlepage}\n",
+  "\\centering\n",
+  "\\vspace*{3cm}\n\n",
+  "{\\color{titleblue}\\rule{\\linewidth}{4pt}}\n\n",
+  "\\vspace{1.5cm}\n\n",
+  "{\\Huge\\bfseries\\color{titleblue} Analyse Multivari\u00e9e du Dataset Olist\\\\[0.5cm] E-Commerce Br\u00e9silien\\par}\n\n",
+  "\\vspace{0.8cm}\n\n",
+  "{\\color{titlegray}\\rule{\\linewidth}{1pt}}\n\n",
+  "\\vspace{0.8cm}\n\n",
+  "{\\large\\itshape Mini-Projet -- M\u00e9thodes Statistiques et \u00c9tude de Donn\u00e9es\\par}\n\n",
+  "\\vspace{3cm}\n\n",
+  "{\\Large\\bfseries Nourchene Dridi\\par}\n\n",
+  "\\vspace{0.5cm}\n\n",
+  paste0("{\\large ", titre_date, "\\par}\n\n"),
+  "\\vfill\n\n",
+  "{\\color{titleblue}\\rule{\\linewidth}{4pt}}\n",
+  "\\end{titlepage}\n",
+  "\\renewcommand{\\tableofcontents}{\\oldtableofcontents}\n",
+  "\\tableofcontents\n",
+  "\\clearpage\n"
+))
+```
+
+# Introduction
+
+## Contexte
+
+Le commerce électronique génère de grandes quantités de données relatives aux commandes, aux produits, aux paiements, à la logistique et à la satisfaction client. L'analyse de ces données permet de mieux comprendre la structure d'un catalogue de produits et d'identifier des groupes ayant des caractéristiques similaires.
+
+Ce projet s'inscrit dans le cadre du module **Méthodes statistiques et étude de données**. Il vise à appliquer une démarche complète d'analyse exploratoire multivariée sur un jeu de données réel issu du secteur e-commerce brésilien.
+
+## Problématique
+
+> *Comment peut-on identifier des profils de produits e-commerce à partir de leurs caractéristiques commerciales, logistiques, descriptives et de satisfaction client ?*
+
+## Objectifs
+
+Les objectifs du projet sont les suivants :
+
+- analyser un dataset multidimensionnel réel ;
+- préparer les données : fusion, valeurs manquantes, outliers et normalisation ;
+- réduire la dimensionnalité par **Analyse en Composantes Principales (ACP)** ;
+- étudier l'association entre catégories de produits et niveau de succès par **Analyse Factorielle des Correspondances (AFC)** ;
+- segmenter les produits avec **K-means** et **Classification Ascendante Hiérarchique (CAH)** ;
+- interpréter les profils obtenus et formuler des recommandations décisionnelles.
+
+## Présentation du dataset
+
+### Source et provenance
+
+Le dataset utilisé est le **Brazilian E-Commerce Public Dataset by Olist**, disponible publiquement sur Kaggle.
+
+| Attribut | Détail |
+|:--------|:------------|
+| Nom | Brazilian E-Commerce Public Dataset by Olist |
+| Source | Kaggle |
+| URL | https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce |
+| Contexte | Données e-commerce : commandes, articles, produits, paiements, avis clients, clients et vendeurs |
+
+### Description des fichiers utilisés
+
+| Fichier | Description |
+|:--------|:------------|
+| `olist_orders_dataset.csv` | Informations sur les commandes |
+| `olist_order_items_dataset.csv` | Articles, prix et frais de livraison |
+| `olist_products_dataset.csv` | Caractéristiques des produits |
+| `olist_order_reviews_dataset.csv` | Avis et scores clients |
+| `olist_order_payments_dataset.csv` | Paiements et montants |
+| `olist_customers_dataset.csv` | Informations clients |
+| `olist_sellers_dataset.csv` | Informations vendeurs |
+
+### Variables retenues
+
+Après fusion et nettoyage, neuf variables quantitatives sont retenues pour l'analyse.
+
+| Variable | Description | Type |
+|:---------|:------------|:-----|
+| `price` | Prix unitaire du produit | Commerciale |
+| `freight_value` | Coût de livraison | Logistique |
+| `review_score` | Score moyen client (1 à 5) | Satisfaction |
+| `payment_value` | Montant total payé | Commerciale |
+| `payment_installments` | Nombre de mensualités | Commerciale |
+| `product_weight_g` | Poids du produit en grammes | Logistique |
+| `product_name_lenght` | Longueur du nom du produit | Descriptive |
+| `product_description_lenght` | Longueur de la description | Descriptive |
+| `product_photos_qty` | Nombre de photos | Descriptive |
+
+\FloatBarrier
+\newpage
+
+# Préparation des données
+
+## Agrégation et fusion des tables
+
+Avant la fusion, deux agrégations sont réalisées. Les avis clients sont agrégés par commande afin d'obtenir le score moyen et le nombre d'avis. Les paiements sont également agrégés par commande afin d'obtenir le montant total payé et le nombre maximum de mensualités.
+
+```{r chargement, echo=TRUE}
+data_dir <- "data"
+
+orders    <- read.csv(file.path(data_dir, "olist_orders_dataset.csv"),        stringsAsFactors = FALSE)
+items     <- read.csv(file.path(data_dir, "olist_order_items_dataset.csv"),    stringsAsFactors = FALSE)
+products  <- read.csv(file.path(data_dir, "olist_products_dataset.csv"),       stringsAsFactors = FALSE)
+reviews   <- read.csv(file.path(data_dir, "olist_order_reviews_dataset.csv"),  stringsAsFactors = FALSE)
+payments  <- read.csv(file.path(data_dir, "olist_order_payments_dataset.csv"), stringsAsFactors = FALSE)
+customers <- read.csv(file.path(data_dir, "olist_customers_dataset.csv"),      stringsAsFactors = FALSE)
+sellers   <- read.csv(file.path(data_dir, "olist_sellers_dataset.csv"),        stringsAsFactors = FALSE)
+```
+
+```{r agregation, echo=TRUE}
+reviews_agg <- reviews %>%
+  group_by(order_id) %>%
+  summarise(review_score = mean(review_score, na.rm = TRUE), .groups = "drop")
+
+payments_agg <- payments %>%
+  group_by(order_id) %>%
+  summarise(
+    payment_value        = sum(payment_value, na.rm = TRUE),
+    payment_installments = max(payment_installments, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+Les tables sont ensuite fusionnées par jointures gauches successives :
+
+```{r fusion, echo=TRUE}
+data <- items %>%
+  left_join(orders,       by = "order_id") %>%
+  left_join(products,     by = "product_id") %>%
+  left_join(reviews_agg,  by = "order_id") %>%
+  left_join(payments_agg, by = "order_id") %>%
+  left_join(customers,    by = "customer_id") %>%
+  left_join(sellers,      by = "seller_id")
+```
+
+Chaque ligne du tableau final représente un article commandé enrichi avec les informations de commande, produit, avis, paiement, client et vendeur.
+
+## Gestion des valeurs manquantes
+
+Les lignes contenant des valeurs manquantes sur les variables utilisées pour l'analyse sont supprimées. Cette décision est justifiée par le fait que les variables concernées sont centrales pour l'ACP et la classification. Une imputation pourrait modifier artificiellement les corrélations entre variables et les distances utilisées par K-means et la CAH.
+
+Les variables filtrées sont : `price`, `freight_value`, `review_score`, `payment_value`, `payment_installments`, `product_weight_g`, `product_name_lenght`, `product_description_lenght`, `product_photos_qty` et `product_category_name`.
+
+```{r valeurs-manquantes, echo=TRUE}
+vars_cibles <- c("price", "freight_value", "review_score", "payment_value",
+                 "payment_installments", "product_weight_g",
+                 "product_name_lenght", "product_description_lenght",
+                 "product_photos_qty", "product_category_name")
+
+n_avant_na <- nrow(data)
+data <- data %>% filter(if_all(all_of(vars_cibles), ~ !is.na(.)))
+```
+
+```{r bilan-na}
+kable(
+  data.frame(Avant = n_avant_na, Apres = nrow(data),
+             Supprimees = n_avant_na - nrow(data)),
+  caption = "Bilan du traitement des valeurs manquantes"
+)
+```
+
+## Variables dérivées
+
+Trois variables dérivées sont créées :
+
+- `total_price` : somme du prix du produit et du coût de livraison ;
+- `success_score` : somme du prix total standardisé et du score client standardisé ;
+- `success_level` : transformation de `success_score` en trois niveaux : *Faible*, *Moyen* et *Eleve*.
+
+```{r variables-derivees, echo=TRUE}
+data <- data %>%
+  mutate(
+    total_price   = price + freight_value,
+    success_score = as.numeric(scale(total_price)) +
+                    as.numeric(scale(review_score))
+  )
+
+q1 <- quantile(data$success_score, 0.33, na.rm = TRUE)
+q2 <- quantile(data$success_score, 0.66, na.rm = TRUE)
+
+data$success_level <- cut(data$success_score,
+                          breaks = c(-Inf, q1, q2, Inf),
+                          labels = c("Faible", "Moyen", "Eleve"),
+                          include.lowest = TRUE)
+```
+
+```{r table-succes}
+kable(
+  as.data.frame(table(data$success_level)),
+  col.names = c("Niveau de succes", "Effectif"),
+  caption = "Repartition des niveaux de succes"
+)
+```
+
+La variable `success_level` est utilisée dans l'AFC afin de croiser les catégories de produits avec un indicateur qualitatif de succès.
+
+## Traitement des valeurs aberrantes
+
+Les valeurs aberrantes sont traitées par la méthode de l'intervalle interquartile. Pour une variable donnée, les observations situées en dehors de l'intervalle suivant sont supprimées :
+
+$$[Q_1 - 1{,}5 \times IQR,\; Q_3 + 1{,}5 \times IQR]$$
+
+Les variables traitées sont : `price`, `freight_value`, `payment_value` et `product_weight_g`. Ces variables ont été sélectionnées car elles sont les plus sensibles aux valeurs extrêmes dans un contexte e-commerce.
+
+```{r outliers, echo=TRUE}
+remove_outliers_iqr <- function(df, var) {
+  q1 <- quantile(df[[var]], 0.25, na.rm = TRUE)
+  q3 <- quantile(df[[var]], 0.75, na.rm = TRUE)
+  iqr <- q3 - q1
+  df %>% filter(.data[[var]] >= q1 - 1.5 * iqr,
+                .data[[var]] <= q3 + 1.5 * iqr)
+}
+
+n_avant_out <- nrow(data)
+for (v in c("price", "freight_value", "payment_value", "product_weight_g")) {
+  data <- remove_outliers_iqr(data, v)
+}
+```
+
+Cette étape limite l'influence des valeurs extrêmes sur la matrice de corrélation de l'ACP et sur les distances euclidiennes utilisées dans les méthodes de classification.
+
+```{r bilan-outliers}
+kable(
+  data.frame(Avant = n_avant_out, Apres = nrow(data),
+             Supprimees = n_avant_out - nrow(data)),
+  caption = "Bilan du traitement des valeurs aberrantes"
+)
+```
+
+## Normalisation
+
+La normalisation est indispensable car les variables ont des unités différentes : prix en monnaie, poids en grammes, longueurs en caractères et scores entre 1 et 5. Sans standardisation, les variables avec les plus grandes valeurs numériques domineraient l'analyse.
+
+Dans le script :
+
+- l'ACP utilise `scale.unit = TRUE` ;
+- K-means et CAH utilisent `data_scaled <- scale(data_num)`.
+
+```{r normalisation, echo=TRUE}
+data_num <- data %>%
+  select(price, freight_value, review_score, payment_value,
+         payment_installments, product_weight_g,
+         product_name_lenght, product_description_lenght,
+         product_photos_qty) %>%
+  mutate(across(everything(), as.numeric))
+
+data_scaled <- scale(data_num)
+```
+
+## Analyse descriptive
+
+L'analyse descriptive permet de comprendre les premières tendances du dataset :
+
+- le prix et le paiement sont généralement asymétriques, avec beaucoup de produits de faible ou moyenne valeur ;
+- les scores clients sont souvent concentrés vers les notes élevées ;
+- les frais de livraison et le poids montrent une variabilité importante ;
+- le nombre de photos et la longueur de description donnent une indication de la qualité de présentation du produit.
+
+Ces observations justifient l'utilisation d'une analyse multivariée afin d'étudier simultanément plusieurs dimensions.
+
+```{r desc-stats}
+desc <- data.frame(
+  Variable   = names(data_num),
+  Moyenne    = round(sapply(data_num, mean),   2),
+  Mediane    = round(sapply(data_num, median), 2),
+  Ecart_type = round(sapply(data_num, sd),     2),
+  Min        = round(sapply(data_num, min),    2),
+  Max        = round(sapply(data_num, max),    2)
+)
+rownames(desc) <- NULL
+kable(desc, caption = "Statistiques descriptives des variables retenues")
+```
+
+```{r fig-desc, fig.cap="Distribution des prix (gauche) et des scores clients (droite)", fig.width=7, fig.height=3.5}
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+hist(data$price, breaks = 40, main = "Distribution des prix",
+     xlab = "Prix (R$)", ylab = "Frequence",
+     col = "steelblue", border = "white")
+barplot(table(round(data$review_score)),
+        main = "Scores clients", xlab = "Score", ylab = "Effectif",
+        col = "steelblue")
+par(mfrow = c(1, 1))
+```
+
+\FloatBarrier
+\newpage
+
+# Analyses Factorielles
+
+## Analyse en Composantes Principales (ACP)
+
+### Justification
+
+L'ACP permet de réduire la dimension, d'identifier les axes de variation principaux et de visualiser les relations entre les variables. Elle répond directement à l'exigence du cahier des charges concernant l'analyse factorielle.
+
+### Variance expliquée
+
+```{r acp-calcul, echo=TRUE}
+res_pca <- PCA(data_num, scale.unit = TRUE, graph = FALSE)
+```
+
+```{r acp-variance-table}
+eig_pca <- get_eigenvalue(res_pca)
+kable(round(eig_pca, 3),
+      caption = "Valeurs propres et variance expliquee (ACP)",
+      col.names = c("Valeur propre", "Variance (%)", "Cumul (%)"))
+```
+
+```{r fig-scree, fig.cap="Éboulis des valeurs propres de l'ACP", fig.height=3.5}
+fviz_eig(res_pca, addlabels = TRUE) +
+  labs(title = "Variance expliquee par les axes de l'ACP",
+       x = "Dimensions", y = "% de variance expliquee") +
+  theme_minimal()
+```
+
+La règle de Kaiser peut être utilisée comme repère : les dimensions dont la valeur propre est supérieure à 1 sont considérées comme plus informatives qu'une variable standardisée isolée. Le graphique des valeurs propres permet également d'observer un éventuel coude.
+
+### Contributions, coordonnées et cos²
+
+Les contributions indiquent quelles variables participent le plus à la construction des axes factoriels. Les cos² indiquent la qualité de représentation des variables sur les axes.
+
+```{r acp-contrib}
+var_pca <- get_pca_var(res_pca)
+contrib <- as.data.frame(round(var_pca$contrib[, 1:2], 2))
+contrib$Variable <- rownames(contrib)
+contrib <- contrib[, c("Variable", "Dim.1", "Dim.2")]
+kable(contrib, caption = "Contributions des variables aux deux premiers axes (%)")
+```
+
+**Interprétation des résultats obtenus :** d'après le biplot ACP, les deux premiers axes expliquent ensemble environ 39,5 % de l'information totale, avec 26,1 % pour la Dimension 1 et 13,4 % pour la Dimension 2.
+
+La **Dimension 1** est principalement associée aux variables commerciales et logistiques : `price`, `payment_value`, `freight_value`, `product_weight_g` et `payment_installments`. Cette dimension peut donc être interprétée comme un axe de **valeur commerciale et de contrainte logistique**.
+
+La **Dimension 2** est davantage liée aux variables descriptives : `product_photos_qty`, `product_name_lenght` et `product_description_lenght`. Cette dimension peut donc être interprétée comme un axe de **richesse de présentation du produit**.
+
+### Visualisations ACP
+
+Deux visualisations principales sont produites : le **cercle des corrélations**, qui montre les relations entre les variables, et le **biplot ACP**, qui permet de visualiser simultanément les produits et les variables dans l'espace factoriel.
+
+```{r fig-cercle, fig.cap="Cercle des corrélations de l'ACP"}
+fviz_pca_var(res_pca, repel = TRUE,
+             col.var = "cos2",
+             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07")) +
+  labs(title = "Cercle des corrélations") +
+  theme_minimal()
+```
+
+```{r fig-biplot-acp, fig.cap="Biplot ACP (échantillon de 500 individus)"}
+set.seed(42)
+ind_s <- sample(nrow(res_pca$ind$coord), min(500, nrow(res_pca$ind$coord)))
+fviz_pca_biplot(
+  res_pca,
+  select.ind = list(name = rownames(res_pca$ind$coord)[ind_s]),
+  repel      = FALSE,
+  col.var    = "black",
+  col.ind    = "gray60",
+  alpha.ind  = 0.4
+) +
+  labs(title = "Biplot ACP") +
+  theme_minimal()
+```
+
+Sur le biplot, la majorité des individus est concentrée autour du centre, ce qui indique que beaucoup de produits ont des caractéristiques proches de la moyenne. Les individus éloignés vers la droite correspondent à des produits plus coûteux, plus lourds ou avec un montant de paiement plus élevé. Les individus situés vers le haut correspondent davantage à des produits mieux présentés, avec plus de photos ou des descriptions plus longues. Cette lecture confirme que l'ACP sépare principalement les produits selon deux logiques : la valeur commerciale/logistique et la qualité descriptive.
+
+\FloatBarrier
+
+## Analyse Factorielle des Correspondances (AFC)
+
+### Justification
+
+L'AFC est utilisée pour étudier le lien entre deux variables qualitatives :
+
+- `product_category_name` : catégorie du produit ;
+- `success_level` : niveau de succès obtenu à partir du score composite.
+
+Elle complète l'ACP car elle analyse une structure catégorielle, tandis que l'ACP analyse les variables quantitatives.
+
+### Tableau de contingence
+
+Pour améliorer la lisibilité du graphique, seules les 15 catégories de produits les plus fréquentes sont retenues. Le tableau de contingence croise les catégories avec les trois niveaux de succès.
+
+```{r afc-contingence, echo=TRUE}
+top_cat  <- names(sort(table(data$product_category_name), decreasing = TRUE))[1:15]
+data_afc <- data %>% filter(product_category_name %in% top_cat)
+tab_afc  <- table(data_afc$product_category_name, data_afc$success_level)
+```
+
+```{r afc-table}
+kable(tab_afc,
+      caption = "Tableau de contingence : top 15 categories x niveau de succes")
+```
+
+### Résultats et interprétation
+
+```{r afc-calcul, echo=TRUE}
+res_ca <- CA(tab_afc, graph = FALSE)
+```
+
+```{r afc-eigen}
+kable(round(get_eigenvalue(res_ca), 3),
+      caption = "Inertie expliquee par les axes de l'AFC",
+      col.names = c("Valeur propre", "Inertie (%)", "Cumul (%)"))
+```
+
+```{r fig-afc, fig.cap="Biplot AFC : catégories de produits et niveaux de succès"}
+fviz_ca_biplot(res_ca, repel = TRUE) +
+  labs(title = "AFC : categories x niveau de succes") +
+  theme_minimal()
+```
+
+L'AFC fournit :
+
+- les valeurs propres et la part d'inertie expliquée ;
+- les contributions des modalités ;
+- les cos² des lignes et des colonnes ;
+- un biplot permettant d'observer quelles catégories sont proches des niveaux *Faible*, *Moyen* ou *Eleve*.
+
+\FloatBarrier
+\newpage
+
+# Classification
+
+## K-means
+
+K-means est utilisé pour identifier des groupes de produits ayant des caractéristiques similaires. Cette méthode est adaptée car les variables sont quantitatives et standardisées.
+
+### Choix du nombre de clusters
+
+Le choix du nombre de clusters est étudié par deux méthodes :
+
+- la méthode du coude, basée sur la réduction de l'inertie intra-classe ;
+- la méthode de la silhouette, basée sur la cohésion et la séparation des groupes.
+
+```{r kmeans-sample}
+set.seed(42)
+idx_s         <- sample(nrow(data_scaled), min(3000, nrow(data_scaled)))
+data_scaled_s <- data_scaled[idx_s, ]
+```
+
+```{r fig-nbclust, fig.cap="Méthode du coude (gauche) et silhouette (droite) pour le choix de k", fig.width=7, fig.height=3.5}
+p1 <- fviz_nbclust(data_scaled_s, kmeans, method = "wss") +
+      labs(title = "Methode du coude", x = "Nombre de clusters") +
+      theme_minimal()
+p2 <- fviz_nbclust(data_scaled_s, kmeans, method = "silhouette") +
+      labs(title = "Silhouette", x = "Nombre de clusters") +
+      theme_minimal()
+grid.arrange(p1, p2, ncol = 2)
+```
+
+Dans le script, le choix final est **k = 3**. Ce choix est pertinent car il permet une typologie claire : produits économiques, produits intermédiaires et produits premium. Il doit être confirmé visuellement par les graphiques du coude et de la silhouette.
+
+### Application du K-means
+
+```{r kmeans-application, echo=TRUE}
+set.seed(123)
+kmeans_res          <- kmeans(data_scaled, centers = 3, nstart = 25)
+data$cluster_kmeans <- factor(kmeans_res$cluster)
+```
+
+```{r kmeans-taille}
+kable(
+  data.frame(Cluster = 1:3, Effectif = as.numeric(kmeans_res$size)),
+  caption = "Effectifs des clusters K-means"
+)
+```
+
+Le paramètre `nstart = 25` améliore la stabilité du résultat car l'algorithme est lancé plusieurs fois avec des initialisations différentes.
+
+### Interprétation des profils
+
+Les profils sont interprétés à partir des moyennes des variables principales par cluster.
+
+```{r kmeans-profils}
+profils <- data %>%
+  group_by(cluster_kmeans) %>%
+  summarise(
+    N         = n(),
+    Prix      = round(mean(price),           2),
+    Livraison = round(mean(freight_value),    2),
+    Note      = round(mean(review_score),     2),
+    Paiement  = round(mean(payment_value),    2),
+    Poids_g   = round(mean(product_weight_g), 2),
+    .groups = "drop"
+  )
+kable(profils,
+      col.names = c("Cluster", "N", "Prix (R$)", "Livraison (R$)",
+                    "Note /5", "Paiement (R$)", "Poids (g)"),
+      caption = "Profils moyens des clusters K-means")
+```
+
+```{r fig-clusters, fig.cap="Segmentation K-means dans le plan factoriel ACP"}
+pca_coord         <- as.data.frame(res_pca$ind$coord)
+pca_coord$cluster <- data$cluster_kmeans
+
+ggplot(pca_coord, aes(x = Dim.1, y = Dim.2, color = cluster)) +
+  geom_point(alpha = 0.3, size = 0.6) +
+  stat_ellipse(level = 0.8) +
+  scale_color_brewer(palette = "Set1") +
+  labs(title = "Clusters K-means dans le plan factoriel ACP",
+       x = paste0("Dim. 1 (", round(eig_pca[1, 2], 1), "%)"),
+       y = paste0("Dim. 2 (", round(eig_pca[2, 2], 1), "%)"),
+       color = "Cluster") +
+  theme_minimal()
+```
+
+```{r fig-prix-note, fig.cap="Prix moyen et score moyen par cluster", fig.width=7, fig.height=3.5}
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+barplot(profils$Prix, names.arg = paste("C", 1:3),
+        main = "Prix moyen par cluster", ylab = "Prix (R$)",
+        col = c("#E41A1C", "#377EB8", "#4DAF4A"))
+barplot(profils$Note, names.arg = paste("C", 1:3),
+        main = "Score client par cluster", ylab = "Score moyen",
+        col = c("#E41A1C", "#377EB8", "#4DAF4A"), ylim = c(0, 5))
+par(mfrow = c(1, 1))
+```
+
+\FloatBarrier
+
+## Classification Ascendante Hiérarchique (CAH)
+
+La CAH est utilisée comme méthode complémentaire pour vérifier si une structure proche de celle de K-means apparaît également avec une méthode hiérarchique.
+
+### Échantillonnage
+
+La CAH est appliquée sur un échantillon de 2 000 observations au maximum. Ce choix est justifié par le coût de calcul élevé de la matrice de distances lorsque le nombre d'observations est important.
+
+```{r cah-calcul, echo=TRUE}
+set.seed(123)
+idx_cah  <- sample(nrow(data_scaled), size = min(2000, nrow(data_scaled)))
+data_cah <- data_scaled[idx_cah, ]
+
+dist_mat <- dist(data_cah, method = "euclidean")
+cah_res  <- hclust(dist_mat, method = "ward.D2")
+```
+
+### Dendrogramme
+
+```{r fig-dendro, fig.cap="Dendrogramme de la CAH (découpage en 3 groupes)", fig.height=4.5}
+plot(cah_res, labels = FALSE, hang = -1,
+     main = "Dendrogramme -- CAH (Ward, distance euclidienne)",
+     xlab = "", sub = "")
+rect.hclust(cah_res, k = 3, border = c("#E41A1C", "#377EB8", "#4DAF4A"))
+```
+
+```{r cah-table}
+cah_cl <- cutree(cah_res, k = 3)
+kable(
+  as.data.frame(table(cah_cl)),
+  col.names = c("Groupe CAH", "Effectif"),
+  caption = "Repartition des groupes issus de la CAH"
+)
+```
+
+Si les trois groupes apparaissent clairement séparés dans le dendrogramme, cela renforce la validité de la typologie issue de K-means.
+
+\FloatBarrier
+\newpage
+
+# Résultats, interprétation et recommandations
+
+## Analyse combinée : ACP et segmentation
+
+### Objectif
+
+L'objectif de cette étape est de relier la réduction de dimension et la segmentation. On vérifie si les groupes obtenus par classification sont visibles dans l'espace factoriel de l'ACP.
+
+### Méthode
+
+Les coordonnées individuelles issues de l'ACP sont récupérées, puis un K-means est appliqué sur les deux premières dimensions :
+
+```{r analyse-combinee, echo=TRUE}
+set.seed(123)
+km_pca                <- kmeans(res_pca$ind$coord[, 1:2], centers = 3, nstart = 25)
+pca_coord$cluster_pca <- factor(km_pca$cluster)
+```
+
+```{r fig-acp-seg, fig.cap="Segmentation ACP + K-means dans le plan factoriel"}
+ggplot(pca_coord, aes(x = Dim.1, y = Dim.2, color = cluster_pca)) +
+  geom_point(alpha = 0.3, size = 0.6) +
+  stat_ellipse(level = 0.8) +
+  scale_color_brewer(palette = "Set2") +
+  labs(title = "Segmentation ACP + K-means",
+       x = paste0("Dim. 1 (", round(eig_pca[1, 2], 1), "%)"),
+       y = paste0("Dim. 2 (", round(eig_pca[2, 2], 1), "%)"),
+       color = "Cluster") +
+  theme_minimal()
+```
+
+### Interprétation
+
+Le graphique Dim.1 – Dim.2 coloré par cluster permet d'observer si les groupes sont cohérents avec les axes factoriels. Si un cluster est principalement situé du côté positif de la Dimension 1, il peut être lié aux variables qui contribuent positivement à cet axe. Si un autre cluster se situe du côté opposé, il représente un profil différent.
+
+Cette analyse permet donc d'établir un lien direct entre :
+
+- les axes factoriels de l'ACP ;
+- les groupes produits issus de la classification ;
+- l'interprétation métier des profils.
+
+## Signification des profils
+
+L'analyse permet d'identifier trois profils de produits.
+
+**Profil économique**
+
+Ce profil regroupe les produits ayant généralement un prix faible, un coût de livraison limité, un poids réduit et un paiement simple. Il correspond à des produits de consommation courante et accessibles à un large public.
+
+**Profil intermédiaire**
+
+Ce profil regroupe les produits dont les valeurs sont proches des moyennes globales. Il représente une partie standard du catalogue, sans caractéristique extrême.
+
+**Profil premium ou logistique**
+
+Ce profil regroupe les produits caractérisés par un prix plus élevé, un paiement plus important, un coût de livraison supérieur ou un poids plus lourd. Il peut correspondre à des produits à forte valeur ou à forte contrainte logistique.
+
+## Variables explicatives
+
+Les variables les plus explicatives sont identifiées par :
+
+- les contributions dans l'ACP ;
+- les moyennes par cluster dans `cluster_profiles` ;
+- les positions des catégories dans l'AFC.
+
+Les variables commerciales et logistiques, telles que `price`, `payment_value`, `freight_value` et `product_weight_g`, jouent un rôle important dans la différenciation des profils. Les variables descriptives, telles que `product_description_lenght` et `product_photos_qty`, apportent une information complémentaire sur la qualité de présentation des produits.
+
+## Recommandations décisionnelles
+
+| Domaine | Recommandation |
+|:--------|:---------------|
+| Stratégie tarifaire | Adapter les prix par segment ; valoriser les avantages des produits premium |
+| Logistique | Optimiser les coûts de livraison pour les produits lourds ; mutualiser les expéditions |
+| Marketing | Cibler les campagnes promotionnelles selon le profil de produit |
+| Gestion des stocks | Prioriser les produits à fort score de satisfaction et forte demande potentielle |
+| Fiches produits | Enrichir description et photos des produits sous-représentés en dimension 2 |
+
+\FloatBarrier
+\newpage
+
+# Conclusion
+
+Ce projet a permis d'appliquer une démarche complète d'analyse multivariée sur un dataset e-commerce réel. Les données ont été préparées par fusion des tables, gestion des valeurs manquantes, traitement des outliers et normalisation. L'ACP a permis de réduire la dimension et d'identifier les axes structurants. L'AFC a complété l'analyse en étudiant le lien entre catégories de produits et niveau de succès. Les méthodes K-means et CAH ont permis d'identifier une typologie interprétable de produits.
+
+La typologie obtenue peut aider une organisation e-commerce à mieux comprendre son catalogue, adapter ses stratégies commerciales, optimiser la logistique et améliorer la présentation des produits. Le projet répond ainsi à la compétence finale visée : analyser un dataset multidimensionnel et produire une typologie interprétable fondée sur des méthodes statistiques multivariées.
